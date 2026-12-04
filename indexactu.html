@@ -1,0 +1,1805 @@
+[index (3).html](https://github.com/user-attachments/files/35891888/index.3.html)
+<!DOCTYPE html>
+<html lang="es" class="dark"><head><base href="https://925877856-atari-embeds.googleusercontent.com/embeds/928209f300890cc864ba5f6dbbfbf517/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.es.RgGbPqkP4qc.O%2Fd%3D1%2Frs%3DAHpOoo-MKCVvOjBPfekWEswN0cuMQf1MmQ%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>emipekkaports r36s | Descargar Ports para R36S Gratis</title>
+    <meta name="description" content="emipekkaports r36s - Descarga gratis ports listos para jugar en tu consola R36S. Enlaces directos, rápidos y actualizados por emipekka.">
+    <meta name="keywords" content="emipekkaports r36s, emipekkaports, ports r36s, descargar ports r36s, juegos r36s, portmaster r36s">
+    <meta name="robots" content="index, follow">
+    <meta property="og:title" content="emipekkaports r36s | Ports listos para descargar">
+    <meta property="og:description" content="Descarga directa y gratuita de los ports para R36S subidos por emipekka.">
+    <meta property="og:type" content="website">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        cyber: {
+                            bg: '#07080c',
+                            card: '#10121b',
+                            cardHover: '#161926',
+                            border: '#212536',
+                            purple: '#9d4edd',
+                            cyan: '#00f5d4',
+                            green: '#10b981',
+                            pink: '#f72585'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #07080c;
+            background-image: 
+                radial-gradient(circle at 12% 10%, rgba(157, 78, 221, 0.14) 0%, transparent 42%),
+                radial-gradient(circle at 88% 20%, rgba(0, 245, 212, 0.09) 0%, transparent 42%),
+                linear-gradient(to bottom, rgba(7, 8, 12, 0.94), rgba(7, 8, 12, 0.99));
+            color: #e2e8f0;
+        }
+        .card-glow {
+            transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+        .card-glow:hover {
+            border-color: #00f5d4;
+            box-shadow: 0 10px 30px -6px rgba(0, 245, 212, 0.18), 0 0 14px rgba(157, 78, 221, 0.2);
+            transform: translateY(-4px);
+        }
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #07080c;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #212536;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9d4edd;
+        }
+    </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Inter, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:JetBrains Mono, monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.inset-y-0{top:0px;bottom:0px}.bottom-5{bottom:1.25rem}.left-0{left:0px}.right-0{right:0px}.right-3\.5{right:0.875rem}.right-5{right:1.25rem}.top-0{top:0px}.top-3\.5{top:0.875rem}.left-3{left:0.75rem}.right-3{right:0.75rem}.top-3{top:0.75rem}.z-10{z-index:10}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-1\.5{margin-bottom:0.375rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mb-6{margin-bottom:1.5rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-12{margin-top:3rem}.mb-2{margin-bottom:0.5rem}.line-clamp-3{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-14{height:3.5rem}.h-16{height:4rem}.h-2\.5{height:0.625rem}.h-36{height:9rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-full{height:100%}.h-2{height:0.5rem}.h-40{height:10rem}.max-h-\[90vh\]{max-height:90vh}.min-h-screen{min-height:100vh}.w-10{width:2.5rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-2\.5{width:0.625rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-full{width:100%}.w-2{width:0.5rem}.min-w-0{min-width:0px}.max-w-3xl{max-width:48rem}.max-w-7xl{max-width:80rem}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-3\.5{gap:0.875rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.25rem * var(--tw-space-y-reverse))}.space-y-6 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.5rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-\[10px\]{border-radius:10px}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-cyber-border{--tw-border-opacity:1;border-color:rgb(33 37 54 / var(--tw-border-opacity, 1))}.border-cyber-cyan\/30{border-color:rgb(0 245 212 / 0.3)}.border-cyber-cyan\/40{border-color:rgb(0 245 212 / 0.4)}.border-cyber-purple\/40{border-color:rgb(157 78 221 / 0.4)}.border-cyber-cyan\/50{border-color:rgb(0 245 212 / 0.5)}.border-red-900\/50{border-color:rgb(127 29 29 / 0.5)}.bg-black\/80{background-color:rgb(0 0 0 / 0.8)}.bg-cyber-bg{--tw-bg-opacity:1;background-color:rgb(7 8 12 / var(--tw-bg-opacity, 1))}.bg-cyber-bg\/80{background-color:rgb(7 8 12 / 0.8)}.bg-cyber-bg\/85{background-color:rgb(7 8 12 / 0.85)}.bg-cyber-bg\/90{background-color:rgb(7 8 12 / 0.9)}.bg-cyber-card{--tw-bg-opacity:1;background-color:rgb(16 18 27 / var(--tw-bg-opacity, 1))}.bg-cyber-card\/60{background-color:rgb(16 18 27 / 0.6)}.bg-cyber-card\/70{background-color:rgb(16 18 27 / 0.7)}.bg-cyber-cyan{--tw-bg-opacity:1;background-color:rgb(0 245 212 / var(--tw-bg-opacity, 1))}.bg-cyber-cyan\/20{background-color:rgb(0 245 212 / 0.2)}.bg-cyber-green\/20{background-color:rgb(16 185 129 / 0.2)}.bg-cyber-purple{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.bg-cyber-purple\/15{background-color:rgb(157 78 221 / 0.15)}.bg-cyber-purple\/20{background-color:rgb(157 78 221 / 0.2)}.bg-red-950\/40{background-color:rgb(69 10 10 / 0.4)}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.bg-gradient-to-t{background-image:linear-gradient(to top, var(--tw-gradient-stops))}.from-cyber-card{--tw-gradient-from:#10121b var(--tw-gradient-from-position);--tw-gradient-to:rgb(16 18 27 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-cyan{--tw-gradient-from:#00f5d4 var(--tw-gradient-from-position);--tw-gradient-to:rgb(0 245 212 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple{--tw-gradient-from:#9d4edd var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple\/15{--tw-gradient-from:rgb(157 78 221 / 0.15) var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple\/20{--tw-gradient-from:rgb(157 78 221 / 0.2) var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-900\/60{--tw-gradient-from:rgb(88 28 135 / 0.6) var(--tw-gradient-from-position);--tw-gradient-to:rgb(88 28 135 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-900{--tw-gradient-from:#581c87 var(--tw-gradient-from-position);--tw-gradient-to:rgb(88 28 135 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyan-900{--tw-gradient-from:#164e63 var(--tw-gradient-from-position);--tw-gradient-to:rgb(22 78 99 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-cyber-card\/60{--tw-gradient-to:rgb(16 18 27 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), rgb(16 18 27 / 0.6) var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-indigo-950{--tw-gradient-to:rgb(30 27 75 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #1e1b4b var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-transparent{--tw-gradient-to:rgb(0 0 0 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), transparent var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-slate-900{--tw-gradient-to:rgb(15 23 42 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #0f172a var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-cyan-900\/60{--tw-gradient-to:rgb(22 78 99 / 0.6) var(--tw-gradient-to-position)}.to-cyber-cyan{--tw-gradient-to:#00f5d4 var(--tw-gradient-to-position)}.to-cyber-cyan\/15{--tw-gradient-to:rgb(0 245 212 / 0.15) var(--tw-gradient-to-position)}.to-cyber-cyan\/20{--tw-gradient-to:rgb(0 245 212 / 0.2) var(--tw-gradient-to-position)}.to-cyber-purple{--tw-gradient-to:#9d4edd var(--tw-gradient-to-position)}.to-indigo-600{--tw-gradient-to:#4f46e5 var(--tw-gradient-to-position)}.to-teal-400{--tw-gradient-to:#2dd4bf var(--tw-gradient-to-position)}.to-transparent{--tw-gradient-to:transparent var(--tw-gradient-to-position)}.to-black\/20{--tw-gradient-to:rgb(0 0 0 / 0.2) var(--tw-gradient-to-position)}.to-cyan-900{--tw-gradient-to:#164e63 var(--tw-gradient-to-position)}.to-purple-950{--tw-gradient-to:#3b0764 var(--tw-gradient-to-position)}.bg-cover{background-size:cover}.bg-clip-text{-webkit-background-clip:text;background-clip:text}.bg-center{background-position:center}.object-cover{object-fit:cover}.p-2{padding:0.5rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-\[2px\]{padding:2px}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-16{padding-top:4rem;padding-bottom:4rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-20{padding-top:5rem;padding-bottom:5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-6{padding-top:1.5rem;padding-bottom:1.5rem}.py-8{padding-top:2rem;padding-bottom:2rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.pl-10{padding-left:2.5rem}.pl-3\.5{padding-left:0.875rem}.pr-10{padding-right:2.5rem}.pr-3{padding-right:0.75rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.pb-3{padding-bottom:0.75rem}.pt-3{padding-top:0.75rem}.text-center{text-align:center}.font-mono{font-family:JetBrains Mono, monospace}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-cyber-bg{--tw-text-opacity:1;color:rgb(7 8 12 / var(--tw-text-opacity, 1))}.text-cyber-cyan{--tw-text-opacity:1;color:rgb(0 245 212 / var(--tw-text-opacity, 1))}.text-cyber-green{--tw-text-opacity:1;color:rgb(16 185 129 / var(--tw-text-opacity, 1))}.text-cyber-purple{--tw-text-opacity:1;color:rgb(157 78 221 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-transparent{color:transparent}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-red-300{--tw-text-opacity:1;color:rgb(252 165 165 / var(--tw-text-opacity, 1))}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.placeholder-slate-400::placeholder{--tw-placeholder-opacity:1;color:rgb(148 163 184 / var(--tw-placeholder-opacity, 1))}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-cyan-950\/50{--tw-shadow-color:rgb(8 51 68 / 0.5);--tw-shadow:var(--tw-shadow-colored)}.shadow-purple-950\/50{--tw-shadow-color:rgb(59 7 100 / 0.5);--tw-shadow:var(--tw-shadow-colored)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-xl{--tw-backdrop-blur:blur(24px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.selection\:bg-cyber-purple *::selection{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.selection\:bg-cyber-purple::selection{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:border-cyber-cyan\/50:hover{border-color:rgb(0 245 212 / 0.5)}.hover\:border-cyber-purple:hover{--tw-border-opacity:1;border-color:rgb(157 78 221 / var(--tw-border-opacity, 1))}.hover\:bg-cyber-cardHover:hover{--tw-bg-opacity:1;background-color:rgb(22 25 38 / var(--tw-bg-opacity, 1))}.hover\:bg-cyber-purple\/25:hover{background-color:rgb(157 78 221 / 0.25)}.hover\:bg-slate-800\/80:hover{background-color:rgb(30 41 59 / 0.8)}.hover\:bg-red-900\/60:hover{background-color:rgb(127 29 29 / 0.6)}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:from-purple-500:hover{--tw-gradient-from:#a855f7 var(--tw-gradient-from-position);--tw-gradient-to:rgb(168 85 247 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-indigo-500:hover{--tw-gradient-to:#6366f1 var(--tw-gradient-to-position)}.hover\:text-cyber-cyan:hover{--tw-text-opacity:1;color:rgb(0 245 212 / var(--tw-text-opacity, 1))}.hover\:text-cyber-purple:hover{--tw-text-opacity:1;color:rgb(157 78 221 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:underline:hover{-webkit-text-decoration-line:underline;text-decoration-line:underline}.hover\:opacity-90:hover{opacity:0.9}.hover\:opacity-95:hover{opacity:0.95}.focus\:border-cyber-cyan:focus{--tw-border-opacity:1;border-color:rgb(0 245 212 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-1:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-cyber-cyan:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(0 245 212 / var(--tw-ring-opacity, 1))}.group:hover .group-hover\:scale-105{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:col-span-2{grid-column:span 2 / span 2}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}}@media (min-width: 768px){.md\:flex{display:flex}.md\:hidden{display:none}.md\:w-96{width:24rem}.md\:w-auto{width:auto}.md\:flex-row{flex-direction:row}}@media (min-width: 1024px){.lg\:w-\[420px\]{width:420px}.lg\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.lg\:px-8{padding-left:2rem;padding-right:2rem}}</style><style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Inter, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:JetBrains Mono, monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.inset-y-0{top:0px;bottom:0px}.bottom-5{bottom:1.25rem}.left-0{left:0px}.left-3{left:0.75rem}.right-0{right:0px}.right-3{right:0.75rem}.right-3\.5{right:0.875rem}.right-5{right:1.25rem}.top-0{top:0px}.top-3{top:0.75rem}.top-3\.5{top:0.875rem}.z-10{z-index:10}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-1\.5{margin-bottom:0.375rem}.mb-2{margin-bottom:0.5rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mb-6{margin-bottom:1.5rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-12{margin-top:3rem}.line-clamp-3{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-14{height:3.5rem}.h-16{height:4rem}.h-2\.5{height:0.625rem}.h-36{height:9rem}.h-4{height:1rem}.h-40{height:10rem}.h-5{height:1.25rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-full{height:100%}.h-2{height:0.5rem}.max-h-\[90vh\]{max-height:90vh}.min-h-screen{min-height:100vh}.w-10{width:2.5rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-2\.5{width:0.625rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-full{width:100%}.w-2{width:0.5rem}.min-w-0{min-width:0px}.max-w-3xl{max-width:48rem}.max-w-7xl{max-width:80rem}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-3\.5{gap:0.875rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.25rem * var(--tw-space-y-reverse))}.space-y-6 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.5rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-\[10px\]{border-radius:10px}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-cyber-border{--tw-border-opacity:1;border-color:rgb(33 37 54 / var(--tw-border-opacity, 1))}.border-cyber-cyan\/30{border-color:rgb(0 245 212 / 0.3)}.border-cyber-cyan\/40{border-color:rgb(0 245 212 / 0.4)}.border-cyber-purple\/40{border-color:rgb(157 78 221 / 0.4)}.border-red-900\/50{border-color:rgb(127 29 29 / 0.5)}.border-cyber-cyan\/50{border-color:rgb(0 245 212 / 0.5)}.bg-black\/80{background-color:rgb(0 0 0 / 0.8)}.bg-cyber-bg{--tw-bg-opacity:1;background-color:rgb(7 8 12 / var(--tw-bg-opacity, 1))}.bg-cyber-bg\/80{background-color:rgb(7 8 12 / 0.8)}.bg-cyber-bg\/85{background-color:rgb(7 8 12 / 0.85)}.bg-cyber-bg\/90{background-color:rgb(7 8 12 / 0.9)}.bg-cyber-card{--tw-bg-opacity:1;background-color:rgb(16 18 27 / var(--tw-bg-opacity, 1))}.bg-cyber-card\/60{background-color:rgb(16 18 27 / 0.6)}.bg-cyber-card\/70{background-color:rgb(16 18 27 / 0.7)}.bg-cyber-cyan{--tw-bg-opacity:1;background-color:rgb(0 245 212 / var(--tw-bg-opacity, 1))}.bg-cyber-cyan\/20{background-color:rgb(0 245 212 / 0.2)}.bg-cyber-purple{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.bg-cyber-purple\/15{background-color:rgb(157 78 221 / 0.15)}.bg-cyber-purple\/20{background-color:rgb(157 78 221 / 0.2)}.bg-cyber-green\/20{background-color:rgb(16 185 129 / 0.2)}.bg-red-950\/40{background-color:rgb(69 10 10 / 0.4)}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.bg-gradient-to-t{background-image:linear-gradient(to top, var(--tw-gradient-stops))}.from-cyan-900{--tw-gradient-from:#164e63 var(--tw-gradient-from-position);--tw-gradient-to:rgb(22 78 99 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-card{--tw-gradient-from:#10121b var(--tw-gradient-from-position);--tw-gradient-to:rgb(16 18 27 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-cyan{--tw-gradient-from:#00f5d4 var(--tw-gradient-from-position);--tw-gradient-to:rgb(0 245 212 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple{--tw-gradient-from:#9d4edd var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple\/15{--tw-gradient-from:rgb(157 78 221 / 0.15) var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyber-purple\/20{--tw-gradient-from:rgb(157 78 221 / 0.2) var(--tw-gradient-from-position);--tw-gradient-to:rgb(157 78 221 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-900{--tw-gradient-from:#581c87 var(--tw-gradient-from-position);--tw-gradient-to:rgb(88 28 135 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-900\/60{--tw-gradient-from:rgb(88 28 135 / 0.6) var(--tw-gradient-from-position);--tw-gradient-to:rgb(88 28 135 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-fuchsia-900{--tw-gradient-from:#701a75 var(--tw-gradient-from-position);--tw-gradient-to:rgb(112 26 117 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-emerald-900{--tw-gradient-from:#064e3b var(--tw-gradient-from-position);--tw-gradient-to:rgb(6 78 59 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-cyber-card\/60{--tw-gradient-to:rgb(16 18 27 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), rgb(16 18 27 / 0.6) var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-indigo-950{--tw-gradient-to:rgb(30 27 75 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #1e1b4b var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-slate-900{--tw-gradient-to:rgb(15 23 42 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #0f172a var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-transparent{--tw-gradient-to:rgb(0 0 0 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), transparent var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-purple-950{--tw-gradient-to:rgb(59 7 100 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #3b0764 var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-teal-950{--tw-gradient-to:rgb(4 47 46 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #042f2e var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-black\/20{--tw-gradient-to:rgb(0 0 0 / 0.2) var(--tw-gradient-to-position)}.to-cyan-900{--tw-gradient-to:#164e63 var(--tw-gradient-to-position)}.to-cyan-900\/60{--tw-gradient-to:rgb(22 78 99 / 0.6) var(--tw-gradient-to-position)}.to-cyber-cyan{--tw-gradient-to:#00f5d4 var(--tw-gradient-to-position)}.to-cyber-cyan\/15{--tw-gradient-to:rgb(0 245 212 / 0.15) var(--tw-gradient-to-position)}.to-cyber-cyan\/20{--tw-gradient-to:rgb(0 245 212 / 0.2) var(--tw-gradient-to-position)}.to-cyber-purple{--tw-gradient-to:#9d4edd var(--tw-gradient-to-position)}.to-indigo-600{--tw-gradient-to:#4f46e5 var(--tw-gradient-to-position)}.to-purple-950{--tw-gradient-to:#3b0764 var(--tw-gradient-to-position)}.to-teal-400{--tw-gradient-to:#2dd4bf var(--tw-gradient-to-position)}.to-transparent{--tw-gradient-to:transparent var(--tw-gradient-to-position)}.to-slate-900{--tw-gradient-to:#0f172a var(--tw-gradient-to-position)}.to-cyan-950{--tw-gradient-to:#083344 var(--tw-gradient-to-position)}.bg-cover{background-size:cover}.bg-clip-text{-webkit-background-clip:text;background-clip:text}.bg-center{background-position:center}.object-cover{object-fit:cover}.p-2{padding:0.5rem}.p-3{padding:0.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-\[2px\]{padding:2px}.p-3\.5{padding:0.875rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-16{padding-top:4rem;padding-bottom:4rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-20{padding-top:5rem;padding-bottom:5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-6{padding-top:1.5rem;padding-bottom:1.5rem}.py-8{padding-top:2rem;padding-bottom:2rem}.pb-3{padding-bottom:0.75rem}.pl-10{padding-left:2.5rem}.pl-3\.5{padding-left:0.875rem}.pr-10{padding-right:2.5rem}.pr-3{padding-right:0.75rem}.pt-1{padding-top:0.25rem}.pt-3{padding-top:0.75rem}.pt-2{padding-top:0.5rem}.text-center{text-align:center}.font-mono{font-family:JetBrains Mono, monospace}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-cyber-bg{--tw-text-opacity:1;color:rgb(7 8 12 / var(--tw-text-opacity, 1))}.text-cyber-cyan{--tw-text-opacity:1;color:rgb(0 245 212 / var(--tw-text-opacity, 1))}.text-cyber-purple{--tw-text-opacity:1;color:rgb(157 78 221 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-transparent{color:transparent}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-cyber-green{--tw-text-opacity:1;color:rgb(16 185 129 / var(--tw-text-opacity, 1))}.text-red-300{--tw-text-opacity:1;color:rgb(252 165 165 / var(--tw-text-opacity, 1))}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.placeholder-slate-400::placeholder{--tw-placeholder-opacity:1;color:rgb(148 163 184 / var(--tw-placeholder-opacity, 1))}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-cyan-950\/50{--tw-shadow-color:rgb(8 51 68 / 0.5);--tw-shadow:var(--tw-shadow-colored)}.shadow-purple-950\/50{--tw-shadow-color:rgb(59 7 100 / 0.5);--tw-shadow:var(--tw-shadow-colored)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-xl{--tw-backdrop-blur:blur(24px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.selection\:bg-cyber-purple *::selection{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.selection\:bg-cyber-purple::selection{--tw-bg-opacity:1;background-color:rgb(157 78 221 / var(--tw-bg-opacity, 1))}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:border-cyber-cyan\/50:hover{border-color:rgb(0 245 212 / 0.5)}.hover\:border-cyber-purple:hover{--tw-border-opacity:1;border-color:rgb(157 78 221 / var(--tw-border-opacity, 1))}.hover\:bg-cyber-cardHover:hover{--tw-bg-opacity:1;background-color:rgb(22 25 38 / var(--tw-bg-opacity, 1))}.hover\:bg-cyber-purple\/25:hover{background-color:rgb(157 78 221 / 0.25)}.hover\:bg-slate-800\/80:hover{background-color:rgb(30 41 59 / 0.8)}.hover\:bg-red-900\/60:hover{background-color:rgb(127 29 29 / 0.6)}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:from-purple-500:hover{--tw-gradient-from:#a855f7 var(--tw-gradient-from-position);--tw-gradient-to:rgb(168 85 247 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-indigo-500:hover{--tw-gradient-to:#6366f1 var(--tw-gradient-to-position)}.hover\:text-cyber-cyan:hover{--tw-text-opacity:1;color:rgb(0 245 212 / var(--tw-text-opacity, 1))}.hover\:text-cyber-purple:hover{--tw-text-opacity:1;color:rgb(157 78 221 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:underline:hover{-webkit-text-decoration-line:underline;text-decoration-line:underline}.hover\:opacity-90:hover{opacity:0.9}.hover\:opacity-95:hover{opacity:0.95}.focus\:border-cyber-cyan:focus{--tw-border-opacity:1;border-color:rgb(0 245 212 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-1:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-cyber-cyan:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(0 245 212 / var(--tw-ring-opacity, 1))}.group:hover .group-hover\:scale-105{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:col-span-2{grid-column:span 2 / span 2}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}}@media (min-width: 768px){.md\:flex{display:flex}.md\:hidden{display:none}.md\:w-96{width:24rem}.md\:w-auto{width:auto}.md\:flex-row{flex-direction:row}}@media (min-width: 1024px){.lg\:w-\[420px\]{width:420px}.lg\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.lg\:px-8{padding-left:2rem;padding-right:2rem}}</style></head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-cyber-purple selection:text-white">
+
+    <!-- Notificaciones Toast -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- HEADER LIMPIO -->
+    <header class="sticky top-0 z-40 bg-cyber-bg/85 backdrop-blur-xl border-b border-cyber-border">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col md:flex-row items-center justify-between gap-3.5">
+                
+                <!-- Marca y Subtítulo -->
+                <div class="flex items-center justify-between w-full md:w-auto">
+                    <a href="#" onclick="resetSearch(event)" class="flex items-center gap-3 group">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyber-purple to-cyber-cyan p-[2px] shadow-lg group-hover:scale-105 transition-transform">
+                            <div class="w-full h-full bg-cyber-bg rounded-[10px] flex items-center justify-center text-cyber-cyan">
+                                <!-- Icono Control SVG -->
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="6" y1="12" x2="10" y2="12"></line>
+                                    <line x1="8" y1="10" x2="8" y2="14"></line>
+                                    <line x1="15" y1="13" x2="15.01" y2="13"></line>
+                                    <line x1="18" y1="11" x2="18.01" y2="11"></line>
+                                    <rect x="2" y="6" width="20" height="12" rx="4"></rect>
+                                </svg>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-extrabold text-lg sm:text-xl tracking-tight text-white">emipekkaports</span>
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-cyber-purple/20 text-cyber-purple border border-cyber-purple/40">r36s</span>
+                            </div>
+                            <p class="text-xs text-slate-400">Ports listos para descargar</p>
+                        </div>
+                    </a>
+
+                    <!-- Botón Admin móvil -->
+                    <button onclick="openAdminModal()" class="md:hidden px-3 py-2 rounded-xl bg-cyber-card border border-cyber-border text-xs font-semibold text-cyber-purple hover:border-cyber-purple transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                        </svg>
+                        <span>Admin</span>
+                    </button>
+                </div>
+
+                <!-- Buscador en Tiempo Real -->
+                <div class="relative w-full md:w-96 lg:w-[420px]">
+                    <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </div>
+                    <input type="text" id="search-input" placeholder="Buscar port por nombre..." class="w-full pl-10 pr-10 py-2.5 bg-cyber-card border border-cyber-border rounded-xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyber-cyan focus:ring-1 focus:ring-cyber-cyan transition">
+                    <button id="clear-search" onclick="clearSearch()" class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-white">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Botones Desktop -->
+                <div class="hidden md:flex items-center gap-2.5">
+                    <button onclick="openHostModal()" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-cyber-card hover:bg-cyber-cardHover text-slate-300 hover:text-white border border-cyber-border hover:border-cyber-cyan/50 transition flex items-center gap-2">
+                        <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                        </svg>
+                        <span>Cómo publicar gratis</span>
+                    </button>
+                    <button onclick="openAdminModal()" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-cyber-purple/15 hover:bg-cyber-purple/25 text-cyber-purple border border-cyber-purple/40 transition flex items-center gap-2">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <span>Admin / Subir Port</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- CONTENIDO PRINCIPAL: CATÁLOGO DE PORTS -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- Encabezado de sección -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+                    emipekkaports r36s — <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyber-cyan to-cyber-purple">Catálogo de Ports</span>
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-400 mt-1">Descarga directa y gratuita de los juegos subidos por emipekka para R36S.</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="ports-counter" class="px-3 py-1.5 rounded-xl bg-cyber-card border border-cyber-border text-xs font-mono text-cyber-cyan">4 ports disponibles</span>
+            </div>
+        </div>
+
+        <!-- Cuadrícula de Tarjetas de Ports -->
+        <div id="ports-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <article class="card-glow bg-cyber-card border border-cyber-border rounded-2xl overflow-hidden flex flex-col justify-between">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br from-emerald-900 via-teal-950 to-cyan-950 border-b border-cyber-border overflow-hidden">
+                                <img src="https://i.postimg.cc/dVCMZdrq/Gemini-Generated-Image-ua4e8pua4e8pua4e.jpg" alt="Geometry dash meltdown" onerror="this.style.display='none'" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-transparent to-black/20"></div>
+                                
+                                <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyber-bg/90 text-cyber-cyan border border-cyber-cyan/30 backdrop-blur-md">
+                                        2.2.147
+                                    </span>
+                                </div>
+                                <div class="absolute top-3 right-3">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyber-bg/90 text-slate-200 border border-cyber-border backdrop-blur-md">
+                                        85.45 MB
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-mono text-cyber-purple font-semibold uppercase tracking-wider">R36S PORT</span>
+                                    <span class="text-[11px] font-mono text-slate-500">Dic 2026</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug mb-2">
+                                    Geometry dash meltdown
+                                </h2>
+                                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-3">
+                                    este port lo he creado yo pero todo fue gracias al nextos porque utilize los archivos de nextract para poderlo lograr a claro y si nextos ve esto pa cuando me contratan xd
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 pt-3">
+                            <button onclick="openDownloadModal(1796416332508)" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                <span>Descargar</span>
+                            </button>
+                        </div>
+                    </article>
+                
+                    <article class="card-glow bg-cyber-card border border-cyber-border rounded-2xl overflow-hidden flex flex-col justify-between">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br from-fuchsia-900 via-purple-950 to-slate-900 border-b border-cyber-border overflow-hidden">
+                                <img src="https://play-lh.googleusercontent.com/gnSC6s8-6Tjc4uhvDW7nfrSJxpbhllzYhgX8y374N1LYvWBStn2YhozS9XXaz1T_Pi2q" alt="clash royale" onerror="this.style.display='none'" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-transparent to-black/20"></div>
+                                
+                                <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyber-bg/90 text-cyber-cyan border border-cyber-cyan/30 backdrop-blur-md">
+                                        en desarrollo
+                                    </span>
+                                </div>
+                                <div class="absolute top-3 right-3">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyber-bg/90 text-slate-200 border border-cyber-border backdrop-blur-md">
+                                        no se sabe xd
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-mono text-cyber-purple font-semibold uppercase tracking-wider">R36S PORT</span>
+                                    <span class="text-[11px] font-mono text-slate-500">Nov 2026</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug mb-2">
+                                    clash royale
+                                </h2>
+                                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-3">
+                                    es un port en el que ando trabajando siganme en yt para subir avances si le dan a descargar se dirigiran a mi canal
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 pt-3">
+                            <button onclick="openDownloadModal(1795809387803)" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                <span>Descargar</span>
+                            </button>
+                        </div>
+                    </article>
+                
+                    <article class="card-glow bg-cyber-card border border-cyber-border rounded-2xl overflow-hidden flex flex-col justify-between">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br from-cyan-900 via-slate-900 to-purple-950 border-b border-cyber-border overflow-hidden">
+                                <img src="https://growa-garden.io/storage/images/geometry-dash-subzero.png" alt="geometry dash subzero" onerror="this.style.display='none'" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-transparent to-black/20"></div>
+                                
+                                <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyber-bg/90 text-cyber-cyan border border-cyber-cyan/30 backdrop-blur-md">
+                                        2.2.147
+                                    </span>
+                                </div>
+                                <div class="absolute top-3 right-3">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyber-bg/90 text-slate-200 border border-cyber-border backdrop-blur-md">
+                                        121.33 MB
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-mono text-cyber-purple font-semibold uppercase tracking-wider">R36S PORT</span>
+                                    <span class="text-[11px] font-mono text-slate-500">nov 2026</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug mb-2">
+                                    geometry dash subzero
+                                </h2>
+                                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-3">
+                                    es geometry dash subzero no se que mas necesitas saber este port no es mio es de netxos solo que casi nadie lo a subido y yo aqui se los dejo completo
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 pt-3">
+                            <button onclick="openDownloadModal(1795804957327)" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                <span>Descargar</span>
+                            </button>
+                        </div>
+                    </article>
+                
+                    <article class="card-glow bg-cyber-card border border-cyber-border rounded-2xl overflow-hidden flex flex-col justify-between">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br from-purple-900 via-indigo-950 to-cyan-900 border-b border-cyber-border overflow-hidden">
+                                <img src="https://tse4.mm.bing.net/th/id/OIP.jbOVvGVSDvlfox5POHB8TgHaHa?r=0&amp;pid=Api&amp;h=220&amp;P=0" alt="craftman clasico" onerror="this.style.display='none'" class="w-full h-full object-cover">
+                                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-transparent to-black/20"></div>
+                                
+                                <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyber-bg/90 text-cyber-cyan border border-cyber-cyan/30 backdrop-blur-md">
+                                        0.15.10
+                                    </span>
+                                </div>
+                                <div class="absolute top-3 right-3">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyber-bg/90 text-slate-200 border border-cyber-border backdrop-blur-md">
+                                        174.21 MB
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-mono text-cyber-purple font-semibold uppercase tracking-wider">R36S PORT</span>
+                                    <span class="text-[11px] font-mono text-slate-500">nov 2026</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug mb-2">
+                                    craftman clasico
+                                </h2>
+                                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-3">
+                                    es como minecraft pero menos pesado rinde mejor este port lo he creado yo me tomo 1 semana de desarrollo
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 pt-3">
+                            <button onclick="openDownloadModal(1795803964903)" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                <span>Descargar</span>
+                            </button>
+                        </div>
+                    </article>
+                </div>
+
+        <!-- Estado inicial vacío (cuando aún no hay ports subidos) -->
+        <div id="initial-empty-state" class="text-center py-20 px-6 rounded-2xl bg-cyber-card/70 border border-cyber-border hidden">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-cyber-purple/20 to-cyber-cyan/20 border border-cyber-purple/40 flex items-center justify-center text-cyber-cyan shadow-lg">
+                <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+            </div>
+            <h3 class="text-lg sm:text-xl font-extrabold text-white mb-1.5">Aún no hay ports publicados</h3>
+            <p class="text-xs sm:text-sm text-slate-400 max-w-md mx-auto mb-6">
+                Usa el botón <span class="text-slate-200 font-semibold">Subir Port</span> para agregar tus propios enlaces de descarga y armar tu catálogo.
+            </p>
+            <button onclick="openAdminModal()" class="px-5 py-3 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-purple-950/50 transition inline-flex items-center gap-2">
+                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Subir mi primer Port</span>
+            </button>
+        </div>
+
+        <!-- Estado sin resultados de búsqueda -->
+        <div id="empty-state" class="hidden text-center py-16 px-4 rounded-2xl bg-cyber-card/60 border border-cyber-border">
+            <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-cyber-bg border border-cyber-border flex items-center justify-center text-slate-400">
+                <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-white mb-1">No se encontró ningún port con ese nombre</h3>
+            <p class="text-xs sm:text-sm text-slate-400 mb-4">Prueba buscando otro juego o limpia el buscador.</p>
+            <button onclick="clearSearch()" class="px-4 py-2 rounded-xl bg-cyber-cyan text-cyber-bg font-bold text-xs sm:text-sm hover:opacity-90 transition">
+                Ver todos los ports
+            </button>
+        </div>
+    </main>
+
+    <!-- FOOTER SIMPLE -->
+    <footer class="border-t border-cyber-border bg-cyber-bg/90 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+            <div class="flex items-center gap-2">
+                <span class="font-bold text-white">emipekkaports r36s</span>
+                <span>•</span>
+                <span>Descargas directas de ports</span>
+            </div>
+            <div class="flex items-center gap-4">
+                <button onclick="openHostModal()" class="hover:text-cyber-cyan transition">Cómo publicar gratis</button>
+                <span>•</span>
+                <button onclick="openAdminModal()" class="hover:text-cyber-purple transition">Admin / Subir Port</button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: DESCARGA DEL PORT (ENLACE PRINCIPAL Y ESPEJO)                -->
+    <!-- ===================================================================== -->
+    <div id="download-modal" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/80 backdrop-blur-sm hidden">
+        <div class="bg-cyber-card border border-cyber-border rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <!-- Banner superior del modal -->
+            <div id="dl-modal-banner" class="relative h-36 bg-gradient-to-r from-purple-900/60 to-cyan-900/60 flex items-end p-5 border-b border-cyber-border bg-cover bg-center" style="background-image: url(&quot;https://tse4.mm.bing.net/th/id/OIP.jbOVvGVSDvlfox5POHB8TgHaHa?r=0&amp;pid=Api&amp;h=220&amp;P=0&quot;);">
+                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-cyber-card/60 to-transparent"></div>
+                <button onclick="closeModal('download-modal')" class="absolute top-3.5 right-3.5 p-2 rounded-xl bg-cyber-bg/80 text-slate-300 hover:text-white border border-cyber-border transition">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+                <div class="relative z-10">
+                    <span id="dl-modal-version" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-cyber-cyan/20 text-cyber-cyan border border-cyber-cyan/30">0.15.10</span>
+                    <h3 id="dl-modal-title" class="text-xl sm:text-2xl font-extrabold text-white mt-1">craftman clasico</h3>
+                </div>
+            </div>
+
+            <!-- Contenido del modal -->
+            <div class="p-6 space-y-5">
+                <div class="flex items-center gap-4 text-xs font-mono text-slate-300 bg-cyber-bg p-3 rounded-xl border border-cyber-border">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-slate-500">Tamaño:</span>
+                        <span id="dl-modal-size" class="text-cyber-cyan font-bold">174.21 MB</span>
+                    </div>
+                    <span class="text-slate-700">|</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-slate-500">Subido:</span>
+                        <span id="dl-modal-date" class="text-slate-200">nov 2026</span>
+                    </div>
+                </div>
+
+                <p id="dl-modal-desc" class="text-sm text-slate-300 leading-relaxed">es como minecraft pero menos pesado rinde mejor este port lo he creado yo me tomo 1 semana de desarrollo</p>
+
+                <!-- Botones de descarga -->
+                <div class="space-y-2.5 pt-1">
+                    <a id="dl-modal-primary" href="https://www.mediafire.com/file/xbkpyjkm8eu7yrr/craftman.zip/file" target="_blank" rel="noopener noreferrer" onclick="onDownloadClick(event, 'Servidor Principal')" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-cyber-cyan to-teal-400 hover:opacity-95 text-cyber-bg font-extrabold text-sm shadow-lg shadow-cyan-950/50 transition flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>DESCARGAR AHORA</span>
+                    </a>
+
+                    <a id="dl-modal-mirror" href="#" target="_blank" rel="noopener noreferrer" onclick="onDownloadClick(event, 'Enlace Espejo')" class="w-full py-3 px-4 rounded-xl bg-cyber-bg hover:bg-slate-800/80 text-slate-200 border border-cyber-border hover:border-cyber-purple text-xs font-semibold transition items-center justify-center gap-2 hidden">
+                        <svg class="w-4 h-4 text-cyber-purple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                        </svg>
+                        <span>Enlace Espejo Alternativo (MediaFire / Drive / Mega)</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: PANEL DE ADMINISTRACIÓN / SUBIR Y EDITAR PORTS               -->
+    <!-- ===================================================================== -->
+    <div id="admin-modal" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/80 backdrop-blur-sm flex">
+        <div class="bg-cyber-card border border-cyber-border rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+            <!-- Header Admin -->
+            <div class="px-6 py-4 bg-cyber-bg border-b border-cyber-border flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cyber-purple animate-pulse"></span>
+                    <h3 class="font-bold text-white text-base sm:text-lg">Modo Creador — Gestionar Ports</h3>
+                </div>
+                <button onclick="closeModal('admin-modal')" class="p-2 rounded-lg text-slate-400 hover:text-white">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Cuerpo Scrollable -->
+            <div class="p-6 overflow-y-auto space-y-6">
+                
+                <!-- Barra Destacada de Exportación para que todos vean los cambios -->
+                <div class="p-4 rounded-xl bg-gradient-to-r from-cyber-purple/15 to-cyber-cyan/15 border border-cyber-cyan/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                        <h4 class="text-sm font-bold text-white">¿Terminaste de subir o editar tus ports?</h4>
+                        <p class="text-xs text-slate-300 mt-0.5">Descarga el archivo <code class="text-cyber-cyan font-mono">index.html</code> actualizado para subirlo a Netlify o GitHub y que todos vean tus nuevos juegos.</p>
+                    </div>
+                    <button onclick="exportUpdatedHtmlFile()" class="shrink-0 px-4 py-2.5 rounded-xl bg-cyber-cyan hover:opacity-90 text-cyber-bg font-extrabold text-xs shadow-lg transition flex items-center gap-2">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Exportar index.html actualizado</span>
+                    </button>
+                </div>
+
+                <!-- Formulario Agregar / Editar Port -->
+                <form id="port-form" onsubmit="handleSavePort(event)" class="bg-cyber-bg p-5 rounded-2xl border border-cyber-border space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h4 id="form-heading" class="text-sm font-bold text-cyber-cyan uppercase tracking-wider">Publicar Nuevo Port</h4>
+                        <button type="button" id="cancel-edit-btn" onclick="resetForm()" class="text-xs text-slate-400 hover:text-white underline hidden">Cancelar edición</button>
+                    </div>
+                    <input type="hidden" id="edit-port-id" value="">
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Nombre del Juego / Port *</label>
+                            <input type="text" id="field-title" required="" placeholder="Ej: Cuphead R36S Port" class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Versión *</label>
+                            <input type="text" id="field-version" required="" placeholder="Ej: v1.3.4" class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Peso del archivo *</label>
+                            <input type="text" id="field-size" required="" placeholder="Ej: 850 MB" class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Fecha de subida</label>
+                            <input type="text" id="field-date" placeholder="Ej: Nov 2026" class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">URL Portada (Opcional)</label>
+                            <input type="url" id="field-image" placeholder="https://... (vacío = auto)" class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Descripción breve *</label>
+                        <textarea id="field-desc" rows="2" required="" placeholder="Escribe una descripción atractiva del port..." class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Enlace de Descarga Principal (Mega / MediaFire / Drive) *</label>
+                            <input type="url" id="field-url" required="" placeholder="https://www.mediafire.com/..." class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Enlace Espejo (Opcional)</label>
+                            <input type="url" id="field-mirror" placeholder="https://drive.google.com/..." class="w-full px-3.5 py-2.5 rounded-xl bg-cyber-card border border-cyber-border text-sm text-white focus:border-cyber-cyan focus:outline-none">
+                        </div>
+                    </div>
+
+                    <button type="submit" id="submit-port-btn" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm transition flex items-center justify-center gap-2">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Publicar Port en la Página</span>
+            </button>
+                </form>
+
+                <!-- Lista de Ports actuales para Editar o Eliminar -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Ports Publicados Actualmente</h4>
+                        <button onclick="copyPortsJson()" class="text-xs text-cyber-cyan hover:underline">Copiar datos JSON</button>
+                    </div>
+                    <div id="admin-ports-list" class="space-y-2">
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyber-bg border border-cyber-border">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-white truncate">Geometry dash meltdown</span>
+                            <span class="text-[11px] font-mono text-cyber-cyan">2.2.147</span>
+                            <span class="text-[11px] font-mono text-slate-400">(85.45 MB)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">https://www.mediafire.com/file/nhva90wna6d61rl/gdmeltdown.zip/file</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="editPort(1796416332508)" class="px-2.5 py-1.5 rounded-lg bg-cyber-card hover:bg-slate-800 text-cyber-cyan border border-cyber-border text-xs font-semibold transition">
+                            Editar
+                        </button>
+                        <button onclick="deletePort(1796416332508)" class="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold transition">
+                            Eliminar
+                        </button>
+                    </div>
+                </div>
+            
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyber-bg border border-cyber-border">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-white truncate">clash royale</span>
+                            <span class="text-[11px] font-mono text-cyber-cyan">en desarrollo</span>
+                            <span class="text-[11px] font-mono text-slate-400">(no se sabe xd)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">http://www.youtube.com/@EmiPekkaMaster</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="editPort(1795809387803)" class="px-2.5 py-1.5 rounded-lg bg-cyber-card hover:bg-slate-800 text-cyber-cyan border border-cyber-border text-xs font-semibold transition">
+                            Editar
+                        </button>
+                        <button onclick="deletePort(1795809387803)" class="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold transition">
+                            Eliminar
+                        </button>
+                    </div>
+                </div>
+            
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyber-bg border border-cyber-border">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-white truncate">geometry dash subzero</span>
+                            <span class="text-[11px] font-mono text-cyber-cyan">2.2.147</span>
+                            <span class="text-[11px] font-mono text-slate-400">(121.33 MB)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">https://www.mediafire.com/file/28pnhq6fk79oj6i/gdsubzero.zip/file</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="editPort(1795804957327)" class="px-2.5 py-1.5 rounded-lg bg-cyber-card hover:bg-slate-800 text-cyber-cyan border border-cyber-border text-xs font-semibold transition">
+                            Editar
+                        </button>
+                        <button onclick="deletePort(1795804957327)" class="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold transition">
+                            Eliminar
+                        </button>
+                    </div>
+                </div>
+            
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyber-bg border border-cyber-border">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-white truncate">craftman clasico</span>
+                            <span class="text-[11px] font-mono text-cyber-cyan">0.15.10</span>
+                            <span class="text-[11px] font-mono text-slate-400">(174.21 MB)</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">https://www.mediafire.com/file/xbkpyjkm8eu7yrr/craftman.zip/file</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="editPort(1795803964903)" class="px-2.5 py-1.5 rounded-lg bg-cyber-card hover:bg-slate-800 text-cyber-cyan border border-cyber-border text-xs font-semibold transition">
+                            Editar
+                        </button>
+                        <button onclick="deletePort(1795803964903)" class="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold transition">
+                            Eliminar
+                        </button>
+                    </div>
+                </div>
+            </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: CÓMO PUBLICAR GRATIS EN 3 PASOS                              -->
+    <!-- ===================================================================== -->
+    <div id="host-modal" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/80 backdrop-blur-sm hidden">
+        <div class="bg-cyber-card border border-cyber-border rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <div class="px-6 py-4 bg-cyber-bg border-b border-cyber-border flex items-center justify-between">
+                <h3 class="font-bold text-white text-base sm:text-lg">Publicar y Aparecer en Google</h3>
+                <button onclick="closeModal('host-modal')" class="p-2 rounded-lg text-slate-400 hover:text-white">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="p-6 space-y-4 text-sm text-slate-300">
+                <div class="p-3.5 rounded-xl bg-cyber-bg border border-cyber-border flex gap-3">
+                    <span class="w-7 h-7 rounded-lg bg-cyber-cyan/20 text-cyber-cyan font-mono font-bold flex items-center justify-center shrink-0">1</span>
+                    <div>
+                        <h4 class="font-bold text-white text-sm">Sube tu página gratis (Netlify o GitHub)</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Exporta tu <code class="text-slate-200">index.html</code> y súbelo a <strong>app.netlify.com/drop</strong> (ponle de nombre <code class="text-cyber-cyan">emipekkaports-r36s</code>).</p>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-cyber-bg border border-cyber-border flex gap-3">
+                    <span class="w-7 h-7 rounded-lg bg-cyber-purple/20 text-cyber-purple font-mono font-bold flex items-center justify-center shrink-0">2</span>
+                    <div>
+                        <h4 class="font-bold text-white text-sm">Regístrala en Google Search Console</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">Entra a <strong>search.google.com/search-console</strong>, pega tu enlace y pulsa <strong>"Solicitar indexación"</strong>.</p>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-cyber-bg border border-cyber-border flex gap-3">
+                    <span class="w-7 h-7 rounded-lg bg-cyber-green/20 text-cyber-green font-mono font-bold flex items-center justify-center shrink-0">3</span>
+                    <div>
+                        <h4 class="font-bold text-white text-sm">¡Aparecerá al buscar "emipekkaports r36s"!</h4>
+                        <p class="text-xs text-slate-400 mt-0.5">En 1 a 3 días Google la mostrará en los resultados de búsqueda.</p>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end">
+                    <button onclick="closeModal('host-modal')" class="px-5 py-2.5 rounded-xl bg-cyber-cyan text-cyber-bg font-bold text-xs">
+                        Entendido
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SCRIPT PRINCIPAL                                                      -->
+    <!-- ===================================================================== -->
+    <script>
+        /* START_INITIAL_PORTS_DATA */
+        const DEFAULT_PORTS = [
+          {
+                    "id": 1796416332508,
+                    "title": "Geometry dash meltdown",
+                    "version": "2.2.147",
+                    "size": "85.45 MB",
+                    "date": "Dic 2026",
+                    "imageUrl": "https://i.postimg.cc/dVCMZdrq/Gemini-Generated-Image-ua4e8pua4e8pua4e.jpg",
+                    "gradient": "from-emerald-900 via-teal-950 to-cyan-950",
+                    "description": "este port lo he creado yo pero todo fue gracias al nextos porque utilize los archivos de nextract para poderlo lograr a claro y si nextos ve esto pa cuando me contratan xd",
+                    "downloadUrl": "https://www.mediafire.com/file/nhva90wna6d61rl/gdmeltdown.zip/file",
+                    "mirrorUrl": ""
+          },
+          {
+                    "id": 1795809387803,
+                    "title": "clash royale",
+                    "version": "en desarrollo",
+                    "size": "no se sabe xd",
+                    "date": "Nov 2026",
+                    "imageUrl": "https://play-lh.googleusercontent.com/gnSC6s8-6Tjc4uhvDW7nfrSJxpbhllzYhgX8y374N1LYvWBStn2YhozS9XXaz1T_Pi2q",
+                    "gradient": "from-fuchsia-900 via-purple-950 to-slate-900",
+                    "description": "es un port en el que ando trabajando siganme en yt para subir avances si le dan a descargar se dirigiran a mi canal",
+                    "downloadUrl": "http://www.youtube.com/@EmiPekkaMaster",
+                    "mirrorUrl": ""
+          },
+          {
+                    "id": 1795804957327,
+                    "title": "geometry dash subzero",
+                    "version": "2.2.147",
+                    "size": "121.33 MB",
+                    "date": "nov 2026",
+                    "imageUrl": "https://growa-garden.io/storage/images/geometry-dash-subzero.png",
+                    "gradient": "from-cyan-900 via-slate-900 to-purple-950",
+                    "description": "es geometry dash subzero no se que mas necesitas saber este port no es mio es de netxos solo que casi nadie lo a subido y yo aqui se los dejo completo",
+                    "downloadUrl": "https://www.mediafire.com/file/28pnhq6fk79oj6i/gdsubzero.zip/file",
+                    "mirrorUrl": ""
+          },
+          {
+                    "id": 1795803964903,
+                    "title": "craftman clasico",
+                    "version": "0.15.10",
+                    "size": "174.21 MB",
+                    "date": "nov 2026",
+                    "imageUrl": "https://tse4.mm.bing.net/th/id/OIP.jbOVvGVSDvlfox5POHB8TgHaHa?r=0&pid=Api&h=220&P=0",
+                    "gradient": "from-purple-900 via-indigo-950 to-cyan-900",
+                    "description": "es como minecraft pero menos pesado rinde mejor este port lo he creado yo me tomo 1 semana de desarrollo",
+                    "downloadUrl": "https://www.mediafire.com/file/xbkpyjkm8eu7yrr/craftman.zip/file",
+                    "mirrorUrl": ""
+          }
+];
+        /* END_INITIAL_PORTS_DATA */
+
+        const RETRO_GRADIENTS = [
+            "from-purple-900 via-indigo-950 to-cyan-900",
+            "from-cyan-900 via-slate-900 to-purple-950",
+            "from-fuchsia-900 via-purple-950 to-slate-900",
+            "from-emerald-900 via-teal-950 to-cyan-950",
+            "from-indigo-900 via-violet-950 to-pink-950"
+        ];
+
+        let portsList = [];
+        let searchQuery = '';
+        let currentModalPort = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            closeModal('admin-modal');
+            loadPorts();
+            setupSearch();
+            renderGrid();
+        });
+
+        function loadPorts() {
+            try {
+                const saved = localStorage.getItem('emipekkaports_r36s_clean_v1');
+                portsList = saved ? JSON.parse(saved) : [...DEFAULT_PORTS];
+            } catch (e) {
+                portsList = [...DEFAULT_PORTS];
+            }
+        }
+
+        function savePorts() {
+            try {
+                localStorage.setItem('emipekkaports_r36s_clean_v1', JSON.stringify(portsList));
+            } catch (e) {
+                console.warn('No se pudo guardar localmente:', e);
+            }
+        }
+
+        function setupSearch() {
+            const input = document.getElementById('search-input');
+            const clearBtn = document.getElementById('clear-search');
+            if (!input) return;
+
+            input.addEventListener('input', (e) => {
+                searchQuery = e.target.value.trim().toLowerCase();
+                if (clearBtn) {
+                    clearBtn.classList.toggle('hidden', searchQuery.length === 0);
+                }
+                renderGrid();
+            });
+        }
+
+        function clearSearch() {
+            const input = document.getElementById('search-input');
+            const clearBtn = document.getElementById('clear-search');
+            searchQuery = '';
+            if (input) input.value = '';
+            if (clearBtn) clearBtn.classList.add('hidden');
+            renderGrid();
+        }
+
+        function resetSearch(e) {
+            if (e) e.preventDefault();
+            clearSearch();
+        }
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function openAdminModal() {
+            // Contraseña de acceso al panel (protección visual, no seguridad real).
+            const ADMIN_PASSWORD = 'emipekkagd10';
+            const entered = window.prompt('Contraseña de administrador:');
+            if (entered !== ADMIN_PASSWORD) {
+                if (entered !== null) showToast('Contraseña incorrecta', 'error');
+                return;
+            }
+            resetForm();
+            renderAdminList();
+            openModal('admin-modal');
+        }
+
+        function openHostModal() {
+            openModal('host-modal');
+        }
+
+        function copyPortsJson() {
+            try {
+                const textarea = document.createElement('textarea');
+                textarea.value = JSON.stringify(portsList, null, 2);
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                showToast('JSON de ports copiado al portapapeles', 'success');
+            } catch (e) {
+                showToast('No se pudo copiar el JSON', 'error');
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const colors = {
+                success: 'border-cyber-cyan/50 bg-cyber-card text-white',
+                error: 'border-red-500/50 bg-red-950/90 text-red-100',
+                info: 'border-cyber-purple/50 bg-cyber-card text-slate-100'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border ${colors[type] || colors.info} shadow-xl text-xs font-semibold flex items-center gap-2 transition-all duration-300`;
+            toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-cyber-cyan shrink-0"></span><span>${message}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function renderGrid() {
+            const grid = document.getElementById('ports-grid');
+            const initialEmptyState = document.getElementById('initial-empty-state');
+            const emptyState = document.getElementById('empty-state');
+            const counter = document.getElementById('ports-counter');
+
+            if (portsList.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.add('hidden');
+                initialEmptyState.classList.remove('hidden');
+                counter.textContent = '0 ports disponibles';
+                return;
+            }
+
+            initialEmptyState.classList.add('hidden');
+
+            const filtered = portsList.filter(p => 
+                !searchQuery || 
+                p.title.toLowerCase().includes(searchQuery) || 
+                p.description.toLowerCase().includes(searchQuery)
+            );
+
+            counter.textContent = `${filtered.length} ${filtered.length === 1 ? 'port disponible' : 'ports disponibles'}`;
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            grid.innerHTML = filtered.map((port, idx) => {
+                const grad = port.gradient || RETRO_GRADIENTS[idx % RETRO_GRADIENTS.length];
+                const hasImg = port.imageUrl && port.imageUrl.trim().length > 5;
+
+                const bannerContent = hasImg
+                    ? `<img src="${port.imageUrl}" alt="${port.title}" onerror="this.style.display='none'" class="w-full h-full object-cover">`
+                    : `<div class="w-full h-full flex items-center justify-center relative overflow-hidden">
+                            <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(#00f5d4 1px, transparent 1px); background-size: 14px 14px;"></div>
+                            <span class="font-mono font-extrabold text-2xl sm:text-3xl tracking-wider text-white/20 uppercase select-none px-4 text-center">${port.title}</span>
+                       </div>`;
+
+                return `
+                    <article class="card-glow bg-cyber-card border border-cyber-border rounded-2xl overflow-hidden flex flex-col justify-between">
+                        <div>
+                            <div class="relative h-40 bg-gradient-to-br ${grad} border-b border-cyber-border overflow-hidden">
+                                ${bannerContent}
+                                <div class="absolute inset-0 bg-gradient-to-t from-cyber-card via-transparent to-black/20"></div>
+                                
+                                <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-cyber-bg/90 text-cyber-cyan border border-cyber-cyan/30 backdrop-blur-md">
+                                        ${port.version}
+                                    </span>
+                                </div>
+                                <div class="absolute top-3 right-3">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-cyber-bg/90 text-slate-200 border border-cyber-border backdrop-blur-md">
+                                        ${port.size}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-mono text-cyber-purple font-semibold uppercase tracking-wider">R36S PORT</span>
+                                    <span class="text-[11px] font-mono text-slate-500">${port.date || '2026'}</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-white leading-snug mb-2">
+                                    ${port.title}
+                                </h2>
+                                <p class="text-xs sm:text-sm text-slate-400 leading-relaxed line-clamp-3">
+                                    ${port.description}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="p-5 pt-3">
+                            <button onclick="openDownloadModal(${port.id})" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyber-purple to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4 text-cyber-cyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                <span>Descargar</span>
+                            </button>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function openDownloadModal(id) {
+            const port = portsList.find(p => p.id === id);
+            if (!port) return;
+
+            currentModalPort = port;
+            document.getElementById('dl-modal-title').textContent = port.title;
+            document.getElementById('dl-modal-version').textContent = port.version;
+            document.getElementById('dl-modal-size').textContent = port.size;
+            document.getElementById('dl-modal-date').textContent = port.date || '2026';
+            document.getElementById('dl-modal-desc').textContent = port.description;
+
+            const banner = document.getElementById('dl-modal-banner');
+            if (port.imageUrl && port.imageUrl.trim().length > 5) {
+                banner.style.backgroundImage = `url('${port.imageUrl}')`;
+            } else {
+                banner.style.backgroundImage = '';
+            }
+
+            const primaryBtn = document.getElementById('dl-modal-primary');
+            primaryBtn.href = port.downloadUrl || '#';
+
+            const mirrorBtn = document.getElementById('dl-modal-mirror');
+            if (port.mirrorUrl && port.mirrorUrl.trim().length > 5) {
+                mirrorBtn.href = port.mirrorUrl;
+                mirrorBtn.classList.remove('hidden');
+                mirrorBtn.classList.add('flex');
+            } else {
+                mirrorBtn.classList.add('hidden');
+                mirrorBtn.classList.remove('flex');
+            }
+
+            openModal('download-modal');
+        }
+
+        function onDownloadClick(e, source) {
+            if (!currentModalPort) return;
+            showToast(`Abriendo descarga (${source}): ${currentModalPort.title}`, 'success');
+        }
+
+        function renderAdminList() {
+            const container = document.getElementById('admin-ports-list');
+            if (!container) return;
+
+            if (portsList.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-500 text-center py-4">Aún no hay ports publicados.</p>`;
+                return;
+            }
+
+            container.innerHTML = portsList.map(port => `
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyber-bg border border-cyber-border">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-white truncate">${port.title}</span>
+                            <span class="text-[11px] font-mono text-cyber-cyan">${port.version}</span>
+                            <span class="text-[11px] font-mono text-slate-400">(${port.size})</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">${port.downloadUrl}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="editPort(${port.id})" class="px-2.5 py-1.5 rounded-lg bg-cyber-card hover:bg-slate-800 text-cyber-cyan border border-cyber-border text-xs font-semibold transition">
+                            Editar
+                        </button>
+                        <button onclick="deletePort(${port.id})" class="px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold transition">
+                            Eliminar
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function handleSavePort(e) {
+            e.preventDefault();
+
+            const editId = document.getElementById('edit-port-id').value;
+            const title = document.getElementById('field-title').value.trim();
+            const version = document.getElementById('field-version').value.trim();
+            const size = document.getElementById('field-size').value.trim();
+            const date = document.getElementById('field-date').value.trim() || 'Nov 2026';
+            const imageUrl = document.getElementById('field-image').value.trim();
+            const description = document.getElementById('field-desc').value.trim();
+            const downloadUrl = document.getElementById('field-url').value.trim();
+            const mirrorUrl = document.getElementById('field-mirror').value.trim();
+
+            if (editId) {
+                const index = portsList.findIndex(p => p.id === Number(editId));
+                if (index !== -1) {
+                    portsList[index] = {
+                        ...portsList[index],
+                        title,
+                        version,
+                        size,
+                        date,
+                        imageUrl,
+                        description,
+                        downloadUrl,
+                        mirrorUrl
+                    };
+                    showToast(`Port "${title}" actualizado`, 'success');
+                }
+            } else {
+                const randomGrad = RETRO_GRADIENTS[portsList.length % RETRO_GRADIENTS.length];
+                const newPort = {
+                    id: Date.now(),
+                    title,
+                    version,
+                    size,
+                    date,
+                    imageUrl,
+                    gradient: randomGrad,
+                    description,
+                    downloadUrl,
+                    mirrorUrl
+                };
+                portsList.unshift(newPort);
+                showToast(`Port "${title}" publicado en la página`, 'success');
+            }
+
+            savePorts();
+            renderGrid();
+            renderAdminList();
+            resetForm();
+        }
+
+        function editPort(id) {
+            const port = portsList.find(p => p.id === id);
+            if (!port) return;
+
+            document.getElementById('edit-port-id').value = port.id;
+            document.getElementById('field-title').value = port.title;
+            document.getElementById('field-version').value = port.version;
+            document.getElementById('field-size').value = port.size;
+            document.getElementById('field-date').value = port.date || '';
+            document.getElementById('field-image').value = port.imageUrl || '';
+            document.getElementById('field-desc').value = port.description;
+            document.getElementById('field-url').value = port.downloadUrl;
+            document.getElementById('field-mirror').value = port.mirrorUrl || '';
+
+            document.getElementById('form-heading').textContent = `Editando: ${port.title}`;
+            document.getElementById('submit-port-btn').innerHTML = `<span>Guardar Cambios</span>`;
+            document.getElementById('cancel-edit-btn').classList.remove('hidden');
+        }
+
+        function deletePort(id) {
+            const port = portsList.find(p => p.id === id);
+            portsList = portsList.filter(p => p.id !== id);
+            savePorts();
+            renderGrid();
+            renderAdminList();
+            if (port) {
+                showToast(`Port "${port.title}" eliminado`, 'info');
+            }
+        }
+
+        function resetForm() {
+            document.getElementById('port-form').reset();
+            document.getElementById('edit-port-id').value = '';
+            document.getElementById('form-heading').textContent = 'Publicar Nuevo Port';
+            document.getElementById('submit-port-btn').innerHTML = `
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Publicar Port en la Página</span>
+            `;
+            document.getElementById('cancel-edit-btn').classList.add('hidden');
+        }
+
+        function exportUpdatedHtmlFile() {
+            try {
+                const currentHtml = document.documentElement.outerHTML;
+                const serializedData = JSON.stringify(portsList, null, 12);
+                const replacementBlock = `/* START_INITIAL_PORTS_DATA */\n        const DEFAULT_PORTS = ${serializedData};\n        /* END_INITIAL_PORTS_DATA */`;
+                
+                const updatedHtml = '<!DOCTYPE html>\n' + currentHtml.replace(
+                    /\/\* START_INITIAL_PORTS_DATA \*\/[\s\S]*?\/\* END_INITIAL_PORTS_DATA \*\//,
+                    replacementBlock
+                );
+
+                const blob = new Blob([updatedHtml], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'index.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showToast('¡Archivo index.html descargado con todos tus ports!', 'success');
+            } catch (e) {
+                showToast('Error al exportar el archivo HTML', 'error');
+            }
+        }
+    </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
