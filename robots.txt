@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://emipekkaports.github.io/emipekkaports-r36s/sitemap.xml
